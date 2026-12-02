@@ -34,7 +34,7 @@ namespace Autumn.File
                                 __process_a.Enumerate(__configuration);
             AbstractFileProcess __process_b = new ProcessFolderName();
                                 __process_b.Enumerate(__configuration);
-            AbstractFileProcess __process_c = new ProcessFileMove();
+            AbstractFileProcess __process_c = new ProcessFileMove().OnException(fault => Console.WriteLine(fault.Message));
                                 __process_c.Enumerate(__configuration);
             Console.WriteLine("done");
             Console.ReadLine();
