@@ -2,6 +2,7 @@
 {
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using System.IO;
 
     using Autumn.File.Properties;
@@ -58,31 +59,64 @@
                                                                 .FirstOrDefault(() => new ProcessConfigurationRejectedPath());
             source.Files.Each(file =>
             {
+                string __extension   = source.Extensions.LowerCase ? file.Extension.ToLowerInvariant() : file.Extension;
                 string __destination = Path.Combine(__path.Value, file.Endpoint);
-                string __newfilename = file.Name + (source.Extensions.LowerCase ? file.Extension.ToLowerInvariant() : file.Extension);
-                if(!Directory.Exists(__destination)) { Directory.CreateDirectory(__destination); }
+                string __newfilename = file.Name + __extension;
 
-                if(File.Exists(Path.Combine(__destination, __newfilename)))
+                try
                 {
-                    file.Status = FileStatus.Rejected; file.Comment = "File [{0}] is a duplicate".FormatCulture(__newfilename);
-                }
+                    if(!Directory.Exists(__destination)) { Directory.CreateDirectory(__destination); }
 
-                if(file.Status == FileStatus.Rejected)
-                {
-                    __destination = __rejected.Value; if(!Directory.Exists(__destination)) { Directory.CreateDirectory(__destination); }
-
-                    if(__rejected.AppendDate)
+                    //==> a file already rejected by an earlier process keeps its original reason
+                    if(file.Status != FileStatus.Rejected && File.Exists(Path.Combine(__destination, __newfilename)))
                     {
-                        __newfilename = Resources.FormatTriple.FormatInvariant(file.Name, DateTimeOffset.Now.ToString(__rejected.Format), source.Extensions.LowerCase ? file.Extension.ToLowerInvariant() : file.Extension); 
+                        file.Status = FileStatus.Rejected; file.Comment = "File [{0}] is a duplicate".FormatCulture(__newfilename);
                     }
-                }
 
-                File.Move(file.FullPath, Path.Combine(__destination, __newfilename));
+                    if(file.Status == FileStatus.Rejected)
+                    {
+                        __destination = __rejected.Value; if(!Directory.Exists(__destination)) { Directory.CreateDirectory(__destination); }
+
+                        string __suffix = __rejected.AppendDate ? DateTimeOffset.Now.ToString(__rejected.Format) : String.Empty;
+                        __newfilename   = ProcessFileMove.UniqueFileName(__destination, file.Name + __suffix, __extension);
+                    }
+
+                    File.Move(file.FullPath, Path.Combine(__destination, __newfilename));
+                }
+                catch(Exception e)
+                {
+                    //==> one file that cannot be moved must not stop the remaining files; if requested
+                    if(!source.ContinueOnError) { throw; }
+                    this.ThrowException(e, file, true);
+                }
             });
 
             return(source.Files);
         }
         // ReSharper restore PossibleNullReferenceException
+        #endregion
+
+        #region PRIVATE METHODS
+        //=========================================================================================
+        /// <summary>
+        /// Returns <paramref name="name"/> + <paramref name="extension"/> if no such file exists in 
+        /// the <paramref name="folder"/>; otherwise, appends _1, _2, ... to the <paramref name="name"/> 
+        /// until the file name is not in use. Two different files with the same name (e.g. IMG_0001.jpg 
+        /// from two phones) may both be rejected; both must land in the folder instead of the second 
+        /// move failing because the name is taken.
+        /// </summary>
+        //=========================================================================================
+        private static string UniqueFileName(string folder, string name, string extension)
+        {
+            string __filename = name + extension;
+
+            for(int __index = 1; File.Exists(Path.Combine(folder, __filename)); __index++)
+            {
+                __filename = Resources.FormatTriple.FormatInvariant(name, Chars.CharUnderscore.ToString() + __index.ToString(CultureInfo.InvariantCulture), extension);
+            }
+
+            return(__filename);
+        }
         #endregion
     }
 }
